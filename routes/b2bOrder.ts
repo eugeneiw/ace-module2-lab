@@ -16,7 +16,26 @@ import * as utils from '../lib/utils'
 export function b2bOrder () {
   return ({ body }: Request, res: Response, next: NextFunction) => {
     if (utils.isChallengeEnabled(challenges.rceChallenge) || utils.isChallengeEnabled(challenges.rceOccupyChallenge)) {
-      const orderLinesData = body.orderLinesData || ''
+      let orderLinesData = body.orderLinesData || ''
+      if (typeof orderLinesData !== 'string') {
+        orderLinesData = String(orderLinesData)
+      }
+
+      // Input validation to prevent sandbox escape (RCE)
+      const hasBlockedChar = /[\[\]`\\]/.test(orderLinesData)
+      const blockedWords = [
+        'constructor', 'prototype', '__proto__', 'process', 'module', 'require',
+        'global', 'window', 'document', 'function', 'eval', 'object', 'reflect',
+        'proxy', 'this', 'arguments', 'import', 'export', 'exec', 'spawn', 'fork',
+        'child_process', '__define', '__lookup', 'safeeval', 'symbol'
+      ]
+      const hasBlockedWord = blockedWords.some(word => orderLinesData.toLowerCase().includes(word))
+
+      if (hasBlockedChar || hasBlockedWord) {
+        next(new Error('Unsafe code execution blocked'))
+        return
+      }
+
       try {
         const sandbox = { safeEval, orderLinesData }
         vm.createContext(sandbox)
